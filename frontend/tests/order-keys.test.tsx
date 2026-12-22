@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { dropInvalidOrderKeys, isValidOrderKey } from "../src/utils/orderKeys";
+import { prepareOrderKeys, dropInvalidOrderKeys, isValidOrderKey } from "../src/utils/orderKeys";
 
 describe("order keys", () => {
+  it("prepares identical ordered keys only for unindexed imports", () => {
+    const raw = [{ id: "b" }, { id: "a" }];
+    const prepared = prepareOrderKeys(raw);
+    expect(prepared).toEqual(prepareOrderKeys(raw));
+    expect(prepared).toMatchObject([{ index: "a0" }, { index: "a1" }]);
+    expect(prepareOrderKeys(prepared)).toBe(prepared);
+    const mixed = [{ id: "b", index: "a3" }, { id: "a" }];
+    expect(prepareOrderKeys(mixed)).toBe(mixed);
+  });
+
   it("accepts keys fractional-indexing generates", () => {
     for (const key of [
       "a0",

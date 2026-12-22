@@ -4,9 +4,12 @@ import type { NavigateFunction } from "react-router-dom";
 import type { MutableRefObject } from "react";
 import { toast } from "sonner";
 import * as api from "../../api";
-import { dropInvalidOrderKeys } from "../../utils/orderKeys";
+import { prepareOrderKeys } from "../../utils/orderKeys";
 import { loadDrawing } from "../../utils/drawingPrefetch";
-import { rehydrateFilesProgressive } from "../../utils/rehydrateFiles";
+import {
+  isRehydratableRef,
+  rehydrateFilesProgressive,
+} from "../../utils/rehydrateFiles";
 import {
   getElementOrder,
   getPersistedAppState,
@@ -125,7 +128,7 @@ export const useEditorSceneLoader = ({
 
   useEffect(() => {
     // A slow, stale load must never write its result into the persistence refs
-    // after the user has navigated to a different drawing — that is how one
+    // after the user has navigated to a different drawing вЂ” that is how one
     // drawing's data used to leak into another. The cleanup flips this flag and
     // every post-await step bails on it.
     let cancelled = false;
@@ -161,7 +164,7 @@ export const useEditorSceneLoader = ({
         // Paint first, stream images in. In S3 (or db-ref) mode the loaded
         // files carry `/api/files/...` (or public S3) references rather than
         // inline data: URLs. We no longer await re-inlining before the first
-        // paint — the scene renders immediately with whatever is inline and the
+        // paint вЂ” the scene renders immediately with whatever is inline and the
         // referenced files stream into the canvas as each fetch lands. Inline
         // image elements are flipped to `saved` so they render at once; ref-only
         // elements stay non-saved and show Excalidraw's own loading state until
@@ -183,7 +186,7 @@ export const useEditorSceneLoader = ({
         // A malformed order key makes Excalidraw's restore throw and the
         // editor never finishes loading.
         const elements = normalizeImageElementStatus(
-          dropInvalidOrderKeys(rawElements),
+          prepareOrderKeys(rawElements),
           files,
         );
         const hasPreview =
@@ -210,7 +213,15 @@ export const useEditorSceneLoader = ({
         setInitialData({
           elements,
           appState: hydratedAppState,
-          files,
+          // Excalidraw retains an existing file id on addFiles. Seeding it
+          // with a URL prevents the later inline bytes from replacing that
+          // URL and makes the file poller broadcast the reference repeatedly.
+          // Keep the original refs in the persistence snapshot above.
+          files: Object.fromEntries(
+            Object.entries(files).filter(
+              ([, file]) => !isRehydratableRef(file?.dataURL),
+            ),
+          ),
           scrollToContent: true,
         });
 

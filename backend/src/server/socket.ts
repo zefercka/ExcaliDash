@@ -361,6 +361,7 @@ export const registerSocketHandlers = ({
       },
     );
 
+    let lastCursorAt = 0;
     socket.on("cursor-move", async (data) => {
       const drawingId =
         typeof data?.drawingId === "string" ? data.drawingId : null;
@@ -370,7 +371,13 @@ export const registerSocketHandlers = ({
       const users = roomUsers.get(roomId) || [];
       const self = users.find((u) => u.socketId === socket.id);
       if (!self) return;
-      socket.volatile.to(roomId).emit("cursor-move", {
+      // Entering the canvas also broadcasts presence. The transport may
+      // still be writing that packet when the first pointer arrives. Deliver
+      // the first position after idle, then drop stale frames under load.
+      const now = Date.now();
+      const sender = now - lastCursorAt > 250 ? socket : socket.volatile;
+      lastCursorAt = now;
+      sender.to(roomId).emit("cursor-move", {
         ...data,
         drawingId,
         userId: self.id,

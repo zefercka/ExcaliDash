@@ -1,7 +1,7 @@
 /**
  * Dashboard thumbnail rendering.
  *
- * Small scenes and scenes with photos keep a vector SVG. Large vector-only
+ * Small scenes keep a vector SVG. Large scenes, including mixed-image
  * scenes are rendered once to a small WebP and wrapped in a one-<image> SVG: rough.js
  * emits several paths per shape, so a 5,000-element drawing produced a ~15 MB
  * SVG that was uploaded every 30 s, sanitized on the server and parsed by
@@ -14,7 +14,7 @@ import {
   previewThumbnailGeneration,
 } from "./previewThumbnails";
 
-/** Live elements above which vector-only scenes skip SVG export. */
+/** Live elements above which scenes skip expensive SVG export. */
 const RASTER_ELEMENT_THRESHOLD = 1000;
 /** Larger vector previews without images are re-rendered as a raster. */
 const MAX_VECTOR_PREVIEW_CHARS = 512 * 1024;
@@ -89,13 +89,16 @@ export const renderPreviewSvg = async (
   const hasImages = args.elements.some(
     (el) => el?.type === "image" && !el.isDeleted,
   );
-  // Keep images separate so dark mode can theme the shapes and counter-filter
-  // the images independently.
-  if (!hasImages && liveCount(args.elements) > RASTER_ELEMENT_THRESHOLD) {
+  // Mixed handwriting and screenshots can exceed the HTTP body limit
+  // even when the drawing itself fits easily. Bound the whole thumbnail.
+  if (liveCount(args.elements) > RASTER_ELEMENT_THRESHOLD) {
     try {
       const raster = await renderRaster(excalidraw, args);
       assertCurrentPreviewThumbnailGeneration(generation);
-      return raster;
+      // Counter-filter a mixed thumbnail as one photo in dark mode.
+      return hasImages
+        ? raster.replace(SCENE_RASTER_IMAGE_ID, "excalidash-mixed-raster")
+        : raster;
     } catch {
       assertCurrentPreviewThumbnailGeneration(generation);
       // Fall through to the vector preview.

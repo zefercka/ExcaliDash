@@ -705,6 +705,13 @@ export const useEditorCollaboration = ({
         if (remote.accessLevel === "view") {
           onReadOnly?.();
         }
+        // The initial loader is already streaming files for this version.
+        // On reconnect an unchanged version has no missing commits.
+        if (
+          typeof remote.version === "number" &&
+          remote.version === currentDrawingVersionRef?.current
+        )
+          return;
         stageElements(remote.elements, true);
         // Socket packets received during the read already have newer file
         // receipts. A delayed HTTP snapshot must not replace their bytes.

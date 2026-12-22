@@ -1,3 +1,5 @@
+import { generateNKeysBetween } from "fractional-indexing";
+
 /**
  * Excalidraw orders elements by fractional-index keys (`element.index`). A
  * single malformed key (from an API client, import or older tool) makes
@@ -42,4 +44,15 @@ export const dropInvalidOrderKeys = <T>(elements: readonly T[]): T[] => {
     return rest as T;
   });
   return changed ? result : (elements as T[]);
+};
+
+// Give unindexed imports the same order on every client before recording
+// versions. Otherwise restore can increment every version independently.
+export const prepareOrderKeys = <T>(elements: readonly T[]): T[] => {
+  const clean = dropInvalidOrderKeys(elements);
+  if (!clean.length || clean.some((el) => (el as { index?: unknown })?.index != null)) {
+    return clean;
+  }
+  const keys = generateNKeysBetween(null, null, clean.length);
+  return clean.map((el, i) => ({ ...el, index: keys[i] }));
 };

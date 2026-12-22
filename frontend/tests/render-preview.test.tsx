@@ -53,6 +53,17 @@ describe("renderPreviewSvg", () => {
     expect(out).toContain('viewBox="0 0 640 400"');
   });
 
+  it("bounds mixed screenshot and handwriting previews without serializing every path", async () => {
+    const ex = exports();
+    const out = await renderPreviewSvg(ex, {
+      elements: [...scene(1200), { type: "image" }],
+      files: {},
+      appState: {},
+    });
+    expect(ex.exportToSvg).not.toHaveBeenCalled();
+    expect(out).toContain("excalidash-mixed-raster");
+  });
+
   it("ignores deleted elements when choosing the path", async () => {
     const ex = exports();
     const elements = scene(1500).map((el, i) => ({
