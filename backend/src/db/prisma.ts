@@ -1,3 +1,5 @@
+import { readBoolean } from "../config/env";
+import { recordMetric } from "../server/tutorMetrics";
 import { PrismaClient } from "../generated/client";
 import type { config as AppConfig } from "../config";
 import { enableIncrementalAutoVacuum } from "./sqliteMaintenance";
@@ -64,9 +66,13 @@ function createPrismaClient(): PrismaClient {
   // this client may be created before config.ts has rewritten DATABASE_URL.
   const databaseUrl = readDatabaseUrl();
   if (databaseUrl.startsWith("file:")) {
-    return new PrismaClient({
+    const metrics = readBoolean("TUTOR_METRICS", false);
+    const client = new PrismaClient({
+      log: metrics ? [{ emit: "event", level: "query" }] : [],
       datasources: { db: { url: withSqliteConnectionDefaults(databaseUrl) } },
     });
+    if (metrics) client.$on("query", (e) => recordMetric("sql", 0, e.duration));
+    return client;
   }
   return new PrismaClient();
 }

@@ -72,6 +72,7 @@ interface Config {
   jwtSecret: string;
   jwtAccessExpiresIn: string;
   jwtRefreshExpiresIn: string;
+  tutorMetrics: boolean;
   rateLimitMaxRequests: number;
   rateLimitWindowMs: number;
   csrfMaxRequests: number;
@@ -352,6 +353,7 @@ export const config: Config = {
   jwtSecret: resolveJwtSecret(resolvedNodeEnv),
   jwtAccessExpiresIn: readString("JWT_ACCESS_EXPIRES_IN", "15m"),
   jwtRefreshExpiresIn: readString("JWT_REFRESH_EXPIRES_IN", "7d"),
+  tutorMetrics: readBoolean("TUTOR_METRICS", false),
   rateLimitMaxRequests: readNumber("RATE_LIMIT_MAX_REQUESTS", 1000),
   rateLimitWindowMs: readNumber("RATE_LIMIT_WINDOW_MS", 900000),
   csrfMaxRequests: readNumber("CSRF_MAX_REQUESTS", 60),

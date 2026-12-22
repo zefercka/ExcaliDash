@@ -22,6 +22,7 @@ import {
   configureSecuritySettings,
   DrawingSanitizationError,
 } from "./security";
+import { attachMetrics } from "./server/tutorMetrics";
 import { config } from "./config";
 import { authModeService, requireAuth, optionalAuth } from "./middleware/auth";
 import { errorHandler, asyncHandler } from "./middleware/errorHandler";
@@ -175,6 +176,7 @@ const io = new Server(httpServer, {
   },
   maxHttpBufferSize: BODY_LIMIT_BYTES,
 });
+if (config.tutorMetrics) attachMetrics(app, io);
 const parseJsonField = <T>(
   rawValue: string | null | undefined,
   fallback: T,

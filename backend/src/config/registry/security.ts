@@ -17,6 +17,13 @@ export const securityEnv: readonly EnvVarSpec[] = [
     doc: "Maximum CSRF-token issuances per rate-limit window.",
   },
   {
+    name: "TUTOR_METRICS",
+    group: "Security",
+    kind: "boolean",
+    default: "false",
+    doc: "Aggregate editor timings and sizes without request bodies.",
+  },
+  {
     name: "RATE_LIMIT_MAX_REQUESTS",
     group: "Security",
     kind: "number",
