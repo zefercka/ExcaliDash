@@ -91,6 +91,9 @@ describe("Drawing file save-merge (B2)", () => {
 
   afterAll(async () => {
     await prisma.$disconnect();
+    // The Express app owns a second handle. Windows locks the fixture
+    // directory until both clients disconnect.
+    await (await import("../db/prisma")).prisma.$disconnect();
   });
 
   beforeEach(async () => {
