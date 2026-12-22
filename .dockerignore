@@ -35,3 +35,6 @@ local
 oidc
 scripts
 docker-compose*.yml
+backups/
+artifacts/
+tutor-*.excalidraw

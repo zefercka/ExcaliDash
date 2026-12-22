@@ -1,5 +1,5 @@
 # Shared dependency stage
-FROM node:24.22.1-alpine AS dependencies
+FROM node:24.22.1-alpine AS dependency-base
 
 WORKDIR /app
 
@@ -8,6 +8,8 @@ WORKDIR /app
 RUN apk add --no-cache python3 make g++ openssl
 
 COPY backend/package*.json ./
+
+FROM dependency-base AS dependencies
 RUN npm ci && npm cache clean --force
 
 # Build stage
@@ -43,11 +45,10 @@ COPY backend/src ./src
 # Build TypeScript
 RUN npx tsc
 
-# Remove development dependencies from the already-built dependency tree rather
-# than compiling production dependencies a second time.
-FROM dependencies AS production-dependencies
-
-RUN npm prune --omit=dev && npm cache clean --force
+# Install only runtime dependencies in a clean stage. Pruning the full
+# node_modules tree can stall for minutes on Docker Desktop overlay storage.
+FROM dependency-base AS production-dependencies
+RUN npm ci --omit=dev --no-audit --no-fund
 
 # Production stage
 FROM node:24.22.1-alpine

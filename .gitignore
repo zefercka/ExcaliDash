@@ -143,3 +143,6 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+backups/
+artifacts/
+tutor-*.excalidraw
