@@ -1,3 +1,4 @@
+import { imageSignal, disposeImages } from "./imageSession";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import { io, type Socket } from "socket.io-client";
@@ -143,6 +144,7 @@ export const useEditorCollaboration = ({
     const cursorUpdates = cursorBuffer.current;
     const socket = io(getSocketUrl(), {
       path: "/socket.io",
+      auth: { appendV1: true },
       transports: ["websocket", "polling"],
       withCredentials: true,
     });
@@ -235,7 +237,7 @@ export const useEditorCollaboration = ({
       const api = excalidrawAPI.current;
       if (!api) return;
       const appState = api.getAppState();
-      socket.emit("visible-bounds", {
+      socket.volatile.emit("visible-bounds", {
         drawingId,
         bounds: getVisibleSceneBounds(appState),
         following: followedUser(),
@@ -346,6 +348,7 @@ export const useEditorCollaboration = ({
         } else if (payload.accessLevel === "none") {
           // Lock the canvas at once; the access-denied route follows. The
           // server's accompanying `error` event carries the user-facing toast.
+          disposeImages(latestFilesRef);
           onReadOnly?.();
           onAccessDenied();
         }
@@ -491,7 +494,20 @@ export const useEditorCollaboration = ({
           excalidrawAPI.current.addFiles(Object.values(incomingFiles));
         }
         if (mergedElements) {
-          if (elementOrder) {
+          const previousOrder = lastSyncedElementOrderRef.current;
+          // A remote append without an explicit order must not turn into a
+          // local order-only autosave on the next pointer movement.
+          if (
+            elementOrder ||
+            (previousOrder &&
+              previousOrder.length < mergedElements.length &&
+              previousOrder.every((id, i) => mergedElements[i]?.id === id) &&
+              mergedElements.length - previousOrder.length ===
+                pendingElements.length &&
+              pendingElements.every(
+                (el, i) => mergedElements[previousOrder.length + i] === el,
+              ))
+          ) {
             lastSyncedElementOrderRef.current = getElementOrder(mergedElements);
           }
           const mergedById = new Map(mergedElements.map((el) => [el.id, el]));
@@ -570,10 +586,7 @@ export const useEditorCollaboration = ({
         pendingRemoteElementsRef.current.set(id, next);
       }
     };
-    const stageFiles = (
-      files: Record<string, any> | null | undefined,
-      fromSnapshot = false,
-    ) => {
+    const stageFiles = (files: Record<string, any> | null | undefined) => {
       if (cancelled || !files || typeof files !== "object") return;
       const receipt = {};
       Object.keys(files).forEach((id) => fileReceipts.set(id, receipt));
@@ -588,7 +601,7 @@ export const useEditorCollaboration = ({
         scheduleRemoteFlush();
       };
       const incomingFiles = { ...files };
-      if (fromSnapshot) {
+      {
         // File IDs are immutable. Repeated saved-scene/catchup snapshots need
         // no download for bytes already held inline by the editor, including
         // private S3 refs that would otherwise issue new presigned requests.
@@ -609,8 +622,11 @@ export const useEditorCollaboration = ({
       }
       if (filesNeedRehydration(incomingFiles)) {
         pendingFileFetches += 1;
-        void rehydrateFilesFromUrls(incomingFiles)
-          .then(stage)
+        const signal = imageSignal(latestFilesRef);
+        void rehydrateFilesFromUrls(incomingFiles, signal)
+          .then((result) => {
+            if (!signal.aborted) stage(result);
+          })
           .finally(() => {
             pendingFileFetches -= 1;
             scheduleRemoteFlush();
@@ -625,6 +641,7 @@ export const useEditorCollaboration = ({
         elements,
         files,
         elementOrder,
+        baseVersion,
         persisted,
         version,
         appState,
@@ -632,12 +649,23 @@ export const useEditorCollaboration = ({
         elements: any[];
         files?: Record<string, any>;
         elementOrder?: string[];
+        baseVersion?: number;
         persisted?: boolean;
         version?: number;
         appState?: Record<string, unknown>;
       }) => {
+        if (persisted && typeof baseVersion === "number") {
+          const known = Math.max(
+            currentDrawingVersionRef?.current ?? -1,
+            pendingRemoteVersionRef.current ?? -1,
+          );
+          if (known < baseVersion) {
+            void catchUpScene();
+            return;
+          }
+        }
         stageElements(elements, persisted === true);
-        stageFiles(files, persisted === true);
+        stageFiles(files);
         if (
           persisted === true &&
           typeof version === "number" &&
@@ -685,7 +713,20 @@ export const useEditorCollaboration = ({
             ([id]) => fileReceipts.get(id) === receiptsBeforeRead.get(id),
           ),
         );
-        stageFiles(remoteFiles, true);
+        stageFiles(remoteFiles);
+        if (
+          typeof remote.version === "number" &&
+          remote.version >
+            Math.max(
+              currentDrawingVersionRef?.current ?? -1,
+              pendingRemoteVersionRef.current ?? -1,
+            )
+        ) {
+          pendingRemoteVersionRef.current = remote.version;
+          pendingRemoteAppStateRef.current = pickPersistedAppState(
+            remote.appState,
+          );
+        }
         scheduleRemoteFlush();
       } catch (error) {
         if (!cancelled && generation === catchupGeneration) {
@@ -802,7 +843,7 @@ export const useEditorCollaboration = ({
   const onPointerUpdate = useCallback(
     (payload: any) => {
       const now = Date.now();
-      if (now - lastCursorEmit.current > 50 && socketRef.current) {
+      if (now - lastCursorEmit.current > 50 && socketRef.current?.connected) {
         const self = socketMeRef.current;
         socketRef.current.emit("cursor-move", {
           pointer: payload.pointer,

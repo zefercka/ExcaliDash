@@ -19,6 +19,9 @@ vi.mock("socket.io-client", () => ({
     const handlers = new Map<string, (...args: any[]) => void>();
     const socket = {
       connected: true,
+      get volatile() {
+        return this;
+      },
       handlers,
       ack: undefined as any,
       on: vi.fn((event, handler) => {
@@ -157,6 +160,32 @@ const mount = async (Harness: React.ComponentType) => {
   });
 };
 describe("remote collaboration staging", () => {
+  it("recovers a missing append base before advancing the local version", async () => {
+    const h = makeHarness();
+    const currentDrawingVersionRef = ref(1);
+    Object.assign(h.input, { currentDrawingVersionRef });
+    await mount(h.Harness);
+    vi.mocked(api.getDrawing).mockResolvedValueOnce({
+      version: 3,
+      elements: [element("missed", 1), element("added", 1)],
+      files: {},
+    } as never);
+    await act(async () =>
+      sockets[0].handlers.get("element-update")({
+        persisted: true,
+        baseVersion: 2,
+        version: 3,
+        elements: [element("added", 1)],
+      }),
+    );
+    expect(currentDrawingVersionRef.current).toBe(1);
+    await flushFrames();
+    expect(h.refs.latestElementsRef.current.map((e) => e.id)).toEqual([
+      "missed",
+      "added",
+    ]);
+    expect(currentDrawingVersionRef.current).toBe(3);
+  });
   it("keeps the newest delta when an older packet arrives before the animation flush", async () => {
     const h = makeHarness();
     await mount(h.Harness);
@@ -376,9 +405,12 @@ describe("remote collaboration staging", () => {
         added: hydrated,
       });
       await deliver({ ...knownRef, added: newRef });
-      expect(rehydrateFilesFromUrls).toHaveBeenCalledExactlyOnceWith({
-        added: newRef,
-      });
+      expect(rehydrateFilesFromUrls).toHaveBeenCalledExactlyOnceWith(
+        {
+          added: newRef,
+        },
+        expect.any(AbortSignal),
+      );
       expect(editorFiles).toEqual({ image: known, added: hydrated });
       expect(h.refs.latestFilesRef.current).toEqual({
         image: known,

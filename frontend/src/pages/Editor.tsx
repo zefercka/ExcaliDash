@@ -252,6 +252,7 @@ const ExcalidrawEditor: React.FC = () => {
       latestElements: latestElementsRef,
       initialSceneElements: initialSceneElementsRef,
       latestFiles: latestFilesRef,
+      uploadedRefs: uploadedFileRefsRef,
       isSyncing,
       lastSyncedFiles: lastSyncedFilesRef,
       lastSyncedElementOrder: lastSyncedElementOrderRef,

@@ -171,6 +171,28 @@ export const rehydrateFilesForExport = async (
  * blocking behind a single slow blob.
  */
 const REHYDRATE_CONCURRENCY = 6;
+// Retain only concurrent requests. Completed bytes live in the editor itself.
+const requests = new WeakMap<
+  AbortSignal,
+  Map<string, Promise<string | null>>
+>();
+function sharedFetch(
+  signal: AbortSignal | undefined,
+  key: string,
+  run: () => Promise<string | null>,
+) {
+  if (!signal) return run();
+  let pending = requests.get(signal);
+  if (!pending) {
+    pending = new Map();
+    requests.set(signal, pending);
+  }
+  const active = pending.get(key);
+  if (active) return active;
+  const task = run().finally(() => pending.delete(key));
+  pending.set(key, task);
+  return task;
+}
 
 /**
  * Progressive variant of {@link rehydrateFilesFromUrls}: instead of awaiting
@@ -205,9 +227,11 @@ export const rehydrateFilesProgressive = async (
       const [fileId, file] = entries[cursor++];
       const fetchFile = () =>
         fetchAsDataUrl(file.dataURL, file.mimeType, undefined, signal);
-      const dataURL = await (scheduleFetch
-        ? scheduleFetch(fetchFile)
-        : fetchFile());
+      const dataURL = await sharedFetch(
+        signal,
+        JSON.stringify([fileId, file.dataURL, file.mimeType]),
+        () => (scheduleFetch ? scheduleFetch(fetchFile) : fetchFile()),
+      );
       if (signal?.aborted || isCancelled?.()) return;
       if (dataURL) {
         onFileReady(fileId, { ...(file as any), dataURL });

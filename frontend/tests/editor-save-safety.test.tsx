@@ -131,6 +131,26 @@ const mount = async (Harness: React.ComponentType) => {
   });
 };
 describe("conflict reconciliation", () => {
+  it("reuses inline editor bytes on version conflicts", async () => {
+    const h = makeHarness();
+    const image = { id: "image", dataURL: "data:image/png;base64,abc" };
+    h.refs.excalidrawAPI.current.getFiles = () => ({ image });
+    vi.mocked(api.getDrawing).mockResolvedValue({
+      version: 2,
+      elements: [],
+      files: { image: { id: "image", dataURL: "/api/files/drawing/image" } },
+    } as never);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected fetch"));
+    try {
+      const result = await reloadAndReconcile(h.refs, "drawing", [], {});
+      expect(result?.files.image).toBe(image);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
   it("keeps edits and peer additions received while the HTTP read is pending", async () => {
     const h = makeHarness();
     const response = deferred<any>();

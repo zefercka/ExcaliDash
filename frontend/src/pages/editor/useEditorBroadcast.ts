@@ -80,6 +80,19 @@ export const useEditorBroadcast = ({
       if (orderChanged || previousOrder?.length !== orderIndex) {
         elementOrder = getElementOrder(elements);
         lastSyncedElementOrderRef.current = elementOrder;
+        // reconcileElements appends new ids in packet order. Keep explicit
+        // ordering for insertions, reorders, removals and partial packets.
+        if (
+          previousOrder &&
+          orderIndex > previousOrder.length &&
+          previousOrder.every((id, i) => elementOrder?.[i] === id) &&
+          changes.length === orderIndex - previousOrder.length &&
+          changes.every(
+            (el, i) => el.id === elementOrder?.[previousOrder.length + i],
+          )
+        ) {
+          elementOrder = undefined;
+        }
       }
       const filesDelta = getFilesDelta(lastSyncedFilesRef.current, nextFiles);
       const shouldSyncFiles = Object.keys(filesDelta).length > 0;

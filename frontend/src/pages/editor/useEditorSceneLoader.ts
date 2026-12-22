@@ -1,3 +1,4 @@
+import { imageSignal, disposeImages } from "./imageSession";
 import { useCallback, useEffect, useRef } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import type { MutableRefObject } from "react";
@@ -33,6 +34,7 @@ type SceneLoaderParams = {
     latestElements: MutableRefObject<readonly any[]>;
     initialSceneElements: MutableRefObject<readonly any[]>;
     latestFiles: MutableRefObject<any>;
+    uploadedRefs?: MutableRefObject<Record<string, string>>;
     isSyncing: MutableRefObject<boolean>;
     lastSyncedFiles: MutableRefObject<Record<string, any>>;
     lastSyncedElementOrder: MutableRefObject<readonly string[] | null>;
@@ -165,6 +167,19 @@ export const useEditorSceneLoader = ({
         // elements stay non-saved and show Excalidraw's own loading state until
         // their bytes arrive.
         const files: Record<string, any> = data.files || {};
+        // Only trust managed references from the authenticated GET for this
+        // exact drawing. Never mark arbitrary socket URLs as uploaded.
+        if (refs.uploadedRefs) {
+          const managed = Object.fromEntries(
+            Object.keys(files).flatMap((fileId) => {
+              const url = files[fileId]?.dataURL;
+              return url === `/api/files/${id}/${fileId}`
+                ? [[fileId, url]]
+                : [];
+            }),
+          );
+          refs.uploadedRefs.current = managed;
+        }
         // A malformed order key makes Excalidraw's restore throw and the
         // editor never finishes loading.
         const elements = normalizeImageElementStatus(
@@ -250,7 +265,9 @@ export const useEditorSceneLoader = ({
           };
           refs.lastPersistedFiles.current = {
             ...refs.lastPersistedFiles.current,
-            [fileId]: hydratedFile,
+            [fileId]: refs.uploadedRefs?.current[fileId]
+              ? files[fileId]
+              : hydratedFile,
           };
           if (!pushToCanvas([hydratedFile])) {
             pendingCanvasFiles.push(hydratedFile);
@@ -260,7 +277,12 @@ export const useEditorSceneLoader = ({
             }
           }
         };
-        void rehydrateFilesProgressive(files, handleFileReady, () => cancelled);
+        void rehydrateFilesProgressive(
+          files,
+          handleFileReady,
+          () => cancelled,
+          imageSignal(refs.latestFiles),
+        );
       } catch (err) {
         if (cancelled) return;
         console.error("Failed to load drawing", err);
@@ -309,6 +331,7 @@ export const useEditorSceneLoader = ({
     loadData();
     return () => {
       cancelled = true;
+      disposeImages(refs.latestFiles);
     };
   }, [
     id,

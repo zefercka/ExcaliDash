@@ -1,3 +1,4 @@
+import { imageSignal } from "./imageSession";
 import type { MutableRefObject } from "react";
 import * as api from "../../api";
 import { reconcileElements } from "../../utils/sync";
@@ -38,9 +39,27 @@ export const reloadAndReconcile = async (
   if (!isCurrent()) return null;
   const storedRemoteFiles =
     (remote.files as Record<string, any> | undefined) || {};
-  const remoteFiles = filesNeedRehydration(storedRemoteFiles)
-    ? await rehydrateFilesFromUrls(storedRemoteFiles)
-    : storedRemoteFiles;
+  // Managed file ids are immutable within this drawing. Reuse inline
+  // bytes, but never substitute a stale URL for a newly received reference.
+  const available = {
+    ...localFiles,
+    ...refs.latestFiles.current,
+    ...refs.excalidrawAPI.current?.getFiles?.(),
+  };
+  const missing = Object.fromEntries(
+    Object.entries(storedRemoteFiles).filter(
+      ([id, file]) =>
+        !(
+          available[id]?.dataURL?.startsWith?.("data:") &&
+          filesNeedRehydration({ [id]: file })
+        ),
+    ),
+  );
+  const signal = imageSignal(refs.latestFiles);
+  const remoteFiles = filesNeedRehydration(missing)
+    ? await rehydrateFilesFromUrls(missing, signal)
+    : missing;
+  if (signal.aborted) return null;
   if (!isCurrent()) return null;
   const editor = refs.excalidrawAPI.current;
   const liveElements =
@@ -53,10 +72,10 @@ export const reloadAndReconcile = async (
     true,
   );
   const mergedFiles = {
-    ...remoteFiles,
     ...localFiles,
     ...refs.latestFiles.current,
     ...editor?.getFiles?.(),
+    ...remoteFiles,
   };
   const remoteAppState =
     remote.appState && typeof remote.appState === "object"
@@ -77,7 +96,8 @@ export const reloadAndReconcile = async (
     refs.isSyncing.current = true;
     try {
       if (typeof editor.addFiles === "function") {
-        editor.addFiles(Object.values(mergedFiles));
+        const additions = Object.values(remoteFiles);
+        if (additions.length) editor.addFiles(additions);
       }
       if (typeof editor.updateScene === "function") {
         editor.updateScene({

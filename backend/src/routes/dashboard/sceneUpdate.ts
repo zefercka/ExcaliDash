@@ -144,6 +144,7 @@ type ApplySceneUpdateArgs = {
 
 type ApplySceneUpdateResult = {
   drawing: ResultRow;
+  previousScene: CurrentScene;
   revertVersion: number;
   // Committed scene fields, including those the transaction left unchanged.
   scene: Omit<CurrentScene, "version">;
@@ -295,6 +296,7 @@ export const applySceneUpdateTx = async (
         }
         return {
           drawing: updated,
+          previousScene: current,
           revertVersion: current.version,
           scene: {
             elements:

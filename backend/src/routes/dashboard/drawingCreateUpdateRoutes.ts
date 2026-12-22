@@ -1,3 +1,4 @@
+import { appendedElements } from "./appendDelta";
 import express from "express";
 import { v4 as uuidv4 } from "uuid";
 import { Prisma } from "../../generated/client";
@@ -396,6 +397,7 @@ export const registerDrawingCreateUpdateRoutes = (
       const snapshotMinIntervalMs = config.snapshotMinIntervalMs ?? 0;
       type SceneUpdate = Awaited<ReturnType<typeof applySceneUpdateTx>>;
       let updatedDrawing: SceneUpdate["drawing"] | null = null;
+      let previous: SceneUpdate["previousScene"] | undefined;
       let savedScene: SceneUpdate["scene"] | undefined;
 
       try {
@@ -425,6 +427,7 @@ export const registerDrawingCreateUpdateRoutes = (
                 : undefined,
           });
           updatedDrawing = result.drawing;
+          previous = result.previousScene;
           savedScene = result.scene;
         } else {
           const expectedVersion =
@@ -515,7 +518,20 @@ export const registerDrawingCreateUpdateRoutes = (
         if (!rooms || listenerCount > 0) {
           // A peer can join after the realtime delta but before this autosave.
           // Deliver the committed scene so that edit is eventually received.
-          const elements = parseJsonField<unknown>(savedScene.elements, []);
+          // Negotiate room-wide so a mixed room retains the old wire format.
+          const canAppend =
+            previous &&
+            roomSockets &&
+            [...roomSockets].every(
+              (sid) =>
+                io.sockets.sockets.get(sid)?.handshake?.auth?.appendV1 === true,
+            );
+          const tail =
+            canAppend && previous && previous.files === savedScene.files
+              ? appendedElements(previous.elements, savedScene.elements)
+              : null;
+          const elements =
+            tail ?? parseJsonField<unknown>(savedScene.elements, []);
           const savedElements = Array.isArray(elements) ? elements : [];
           const room = io.to(roomId);
           (senderSocketId ? room.except(senderSocketId) : room).emit(
@@ -526,10 +542,16 @@ export const registerDrawingCreateUpdateRoutes = (
               version: updatedDrawing.version,
               elements: savedElements,
               appState: parseJsonField(savedScene.appState, {}),
-              files: parseJsonField(savedScene.files, {}),
-              elementOrder: savedElements
-                .map((element: { id?: unknown } | null) => element?.id)
-                .filter((elementId: unknown) => typeof elementId === "string"),
+              ...(tail
+                ? { baseVersion: previous?.version }
+                : {
+                    files: parseJsonField(savedScene.files, {}),
+                    elementOrder: savedElements
+                      .map((element: { id?: unknown } | null) => element?.id)
+                      .filter(
+                        (elementId: unknown) => typeof elementId === "string",
+                      ),
+                  }),
             },
           );
         }

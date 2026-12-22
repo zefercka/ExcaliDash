@@ -322,7 +322,10 @@ export const useEditorPersistence = ({
               await persistScene(
                 attempt + 1,
                 reconciled.elements,
-                reconciled.files,
+                applyUploadedFileRefs(
+                  reconciled.files,
+                  refs.uploadedRefs.current,
+                ),
                 reconciledAppState,
                 true,
                 refs.currentDrawingVersion.current,
@@ -528,11 +531,15 @@ export const useEditorPersistence = ({
 
   const debouncedSave = useMemo(
     () =>
-      debounce((drawingId, elements, appState, files) => {
-        enqueueSceneSave(drawingId, elements, appState, files, {
-          onlyIfDirty: true,
-        });
-      }, 1000),
+      debounce(
+        (drawingId, elements, appState, files) => {
+          enqueueSceneSave(drawingId, elements, appState, files, {
+            onlyIfDirty: true,
+          });
+        },
+        1000,
+        { maxWait: 5000 },
+      ),
     [enqueueSceneSave],
   );
   refs.debouncedSave.current = debouncedSave;
