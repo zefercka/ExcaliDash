@@ -1,7 +1,7 @@
 import type { FullConfig } from "@playwright/test";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { owner, viewer } from "./fixtures/auth";
+import { owner, viewer, tutorPeer } from "./fixtures/auth";
 
 const API_URL = process.env.API_URL || "http://localhost:8000";
 const TEST_USER_ID = owner.id;
@@ -54,6 +54,17 @@ export default async function globalSetup(_config: FullConfig) {
       where: { id: viewer.id },
       update: viewerData,
       create: { id: viewer.id, ...viewerData },
+    });
+    const peerData = {
+      ...viewerData,
+      email: tutorPeer.email,
+      name: "Tutor peer",
+      passwordHash: await bcrypt.hash(tutorPeer.password, 10),
+    };
+    await prisma.user.upsert({
+      where: { id: tutorPeer.id },
+      update: peerData,
+      create: { id: tutorPeer.id, ...peerData },
     });
     const passwordHash = await bcrypt.hash(TEST_PASSWORD, 10);
     await prisma.systemConfig.upsert({

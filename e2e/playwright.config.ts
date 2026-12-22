@@ -24,11 +24,11 @@ process.env.API_URL = BACKEND_URL;
 export default defineConfig({
   testDir: "./tests",
   testMatch: AUTHENTICATED
-    ? ["**/auth-workflows.spec.ts", "**/ui-review.spec.ts"]
+    ? ["**/auth-workflows.spec.ts", "**/ui-review.spec.ts", "**/tutor.spec.ts"]
     : "**/*.spec.ts",
   testIgnore: AUTHENTICATED
     ? []
-    : ["**/auth-workflows.spec.ts", "**/ui-review.spec.ts"],
+    : ["**/auth-workflows.spec.ts", "**/ui-review.spec.ts", "**/tutor.spec.ts"],
 
   globalSetup: AUTHENTICATED ? "./global-setup-auth" : "./global-setup",
 
@@ -78,6 +78,7 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
+        channel: process.env.E2E_CHANNEL,
         viewport: { width: 1280, height: 720 },
       },
     },
@@ -94,7 +95,7 @@ export default defineConfig({
               "cd ../backend && npm run predev && npx ts-node src/index.ts",
             url: `${BACKEND_URL}/health`,
             reuseExistingServer: process.env.E2E_REUSE_SERVER === "true",
-            timeout: 120000,
+            timeout: 300000,
             stdout: "pipe",
             stderr: "pipe",
             env: {
