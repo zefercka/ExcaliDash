@@ -507,11 +507,17 @@ export const useEditorCollaboration = ({
           ) {
             lastSyncedElementOrderRef.current = getElementOrder(mergedElements);
           }
-          const mergedById = new Map(mergedElements.map((el) => [el.id, el]));
-          pendingElements.forEach((el: any) => {
-            // Do not acknowledge rejected stale packets or unsent local edits.
-            if (mergedById.get(el.id) === el) recordElementVersion(el);
-          });
+          // Reconciliation retains the winning object. Only acknowledge
+          // incoming winners, without indexing the entire scene per frame.
+          if (pendingElements.length === 1) {
+            const incoming = pendingElements[0];
+            if (mergedElements.includes(incoming)) recordElementVersion(incoming);
+          } else if (pendingElements.length > 1) {
+            const incoming = new Set(pendingElements);
+            for (const element of mergedElements) {
+              if (incoming.has(element)) recordElementVersion(element);
+            }
+          }
           if (sceneUpdate) excalidrawAPI.current.updateScene(sceneUpdate);
           latestElementsRef.current = mergedElements;
         } else if (sceneUpdate) {
