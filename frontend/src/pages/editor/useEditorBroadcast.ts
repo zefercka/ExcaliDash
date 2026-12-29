@@ -149,8 +149,14 @@ export const useEditorBroadcast = ({
     trailingArgsRef.current = null;
     if (!args) return;
     lastRunAtRef.current = Date.now();
-    emitChanges(...args);
-  }, [emitChanges]);
+    // A remote merge can land during the throttle interval. Diff the
+    // current scene so an older queued array cannot undo that merge.
+    const editor = excalidrawAPI.current;
+    emitChanges(
+      editor?.getSceneElementsIncludingDeleted?.() ?? args[0],
+      editor?.getFiles?.() ?? args[1],
+    );
+  }, [emitChanges, excalidrawAPI]);
 
   const broadcastChanges = useCallback(
     (elements: readonly any[], currentFiles?: Record<string, any>) => {

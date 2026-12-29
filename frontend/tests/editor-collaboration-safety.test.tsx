@@ -447,6 +447,20 @@ describe("remote collaboration staging", () => {
       getFilesDelta(h.refs.lastSyncedFilesRef.current, editorFiles),
     ).toEqual({ local });
   });
+  it("acknowledges a peer update and append batched in one frame", async () => {
+    const h = makeHarness();
+    await mount(h.Harness);
+    h.input.lastSyncedElementOrderRef.current = ["first"];
+    h.setLive([element("first", 1)]);
+    sockets[0].handlers.get("element-update")({
+      elements: [element("first", 2), element("second", 1)],
+    });
+    await flushFrames();
+    expect(h.input.lastSyncedElementOrderRef.current).toEqual([
+      "first",
+      "second",
+    ]);
+  });
   it("does not erase or acknowledge an unsent local reorder when an older persisted order arrives", async () => {
     const h = makeHarness();
     await mount(h.Harness);

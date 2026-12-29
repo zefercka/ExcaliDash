@@ -477,10 +477,11 @@ export const useEditorCollaboration = ({
         pendingRemoteFilesRef.current = {};
         const elementOrder = hasPendingOrder ? pendingOrderRaw : null;
         pendingRemoteElementOrderRef.current = null;
+        const localElements =
+          excalidrawAPI.current.getSceneElementsIncludingDeleted();
         const { sceneUpdate, mergedElements, nextFiles, shouldUpdateFiles } =
           buildRemoteSceneUpdate({
-            localElements:
-              excalidrawAPI.current.getSceneElementsIncludingDeleted(),
+            localElements,
             pendingElements,
             localAppState: excalidrawAPI.current.getAppState?.(),
             elementOrder,
@@ -495,18 +496,14 @@ export const useEditorCollaboration = ({
         }
         if (mergedElements) {
           const previousOrder = lastSyncedElementOrderRef.current;
-          // A remote append without an explicit order must not turn into a
-          // local order-only autosave on the next pointer movement.
+          // A batch can include both an update to the last stroke and a new
+          // stroke, or a full catch-up. Only adopt its order when there is
+          // no unsent local reorder or insertion before the merge.
           if (
             elementOrder ||
             (previousOrder &&
-              previousOrder.length < mergedElements.length &&
-              previousOrder.every((id, i) => mergedElements[i]?.id === id) &&
-              mergedElements.length - previousOrder.length ===
-                pendingElements.length &&
-              pendingElements.every(
-                (el, i) => mergedElements[previousOrder.length + i] === el,
-              ))
+              previousOrder.length === localElements.length &&
+              previousOrder.every((id, i) => localElements[i]?.id === id))
           ) {
             lastSyncedElementOrderRef.current = getElementOrder(mergedElements);
           }
