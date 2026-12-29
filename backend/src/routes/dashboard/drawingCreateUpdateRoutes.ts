@@ -530,8 +530,14 @@ export const registerDrawingCreateUpdateRoutes = (
             canAppend && previous && previous.files === savedScene.files
               ? appendedElements(previous.elements, savedScene.elements)
               : null;
-          const elements =
-            tail ?? parseJsonField<unknown>(savedScene.elements, []);
+          // A no-op delta based on the committed version is a checkpoint.
+          // appendV1 peers behind it fetch the snapshot over HTTP, so a large
+          // autosave cannot block live strokes on the ordered socket.
+          const checkpoint =
+            canAppend && tail === null && savedScene.elements.length >= 1_000_000;
+          const elements = checkpoint
+            ? []
+            : (tail ?? parseJsonField<unknown>(savedScene.elements, []));
           const savedElements = Array.isArray(elements) ? elements : [];
           const room = io.to(roomId);
           (senderSocketId ? room.except(senderSocketId) : room).emit(
@@ -542,8 +548,12 @@ export const registerDrawingCreateUpdateRoutes = (
               version: updatedDrawing.version,
               elements: savedElements,
               appState: parseJsonField(savedScene.appState, {}),
-              ...(tail
-                ? { baseVersion: previous?.version }
+              ...(tail || checkpoint
+                ? {
+                    baseVersion: checkpoint
+                      ? updatedDrawing.version
+                      : previous?.version,
+                  }
                 : {
                     files: parseJsonField(savedScene.files, {}),
                     elementOrder: savedElements
