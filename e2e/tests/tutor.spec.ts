@@ -246,6 +246,38 @@ test("tutor: concurrent edits, third participant and reload", async ({
         timeout: 45000,
       })
       .toBe(n + samples + 2);
+    // Equal counts can mask an endless fight over the last two indices.
+    // After pending saves settle, peers must agree and writes must stop.
+    const tail = (page: Page) =>
+      page.evaluate(() =>
+        (window as any).__EXCALIDASH_EXCALIDRAW_API__
+          .getSceneElements()
+          .slice(-2)
+          .map((el: { id: string }) => el.id),
+      );
+    await expect
+      .poll(
+        async () => {
+          const orders = await Promise.all([a, b, c].map(tail));
+          return new Set(orders.map((order) => JSON.stringify(order))).size;
+        },
+        { timeout: 30000 },
+      )
+      .toBe(1);
+    await expect
+      .poll(
+        async () => {
+          const first = await getDrawing(request, id);
+          await new Promise((resolve) => setTimeout(resolve, 6000));
+          const second = await getDrawing(request, id);
+          return (
+            typeof first.version === "number" &&
+            first.version === second.version
+          );
+        },
+        { timeout: 60000 },
+      )
+      .toBe(true);
     await c.reload();
     await c.waitForFunction(
       () => !!(window as any).__EXCALIDASH_EXCALIDRAW_API__,

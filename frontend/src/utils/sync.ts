@@ -149,7 +149,17 @@ export const reconcileElements = (
     }
   });
 
-  return Array.from(localMap.values());
+  const merged = Array.from(localMap.values());
+  // Concurrent strokes can receive the same fractional index. Map insertion
+  // order is local-first on each peer, so without a shared tie-breaker each
+  // editor repairs a different index and publishes another revision.
+  if (merged.every((el) => typeof el.index === "string" && el.index)) {
+    merged.sort((a, b) => {
+      if (a.index !== b.index) return a.index < b.index ? -1 : 1;
+      return a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
+    });
+  }
+  return merged;
 };
 
 export const applyElementOrder = (

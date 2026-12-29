@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { reconcileElements } from "../src/utils/sync";
 import { prepareOrderKeys, dropInvalidOrderKeys, isValidOrderKey } from "../src/utils/orderKeys";
 
 describe("order keys", () => {
+  it("converges on the same stacking order for concurrent strokes", () => {
+    const a = { id: "a", index: "a2" };
+    const b = { id: "b", index: "a2" };
+    const c = { id: "c", index: "a1" };
+    expect(reconcileElements([c, b], [a])).toEqual([c, a, b]);
+    expect(reconcileElements([c, a], [b])).toEqual([c, a, b]);
+    expect(reconcileElements([b, a], [c])).toEqual([c, a, b]);
+  });
   it("prepares identical ordered keys only for unindexed imports", () => {
     const raw = [{ id: "b" }, { id: "a" }];
     const prepared = prepareOrderKeys(raw);
