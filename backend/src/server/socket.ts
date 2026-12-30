@@ -25,6 +25,7 @@ const ROOM_ACCESS_TTL_MS = 2_000;
 type RegisterSocketHandlersDeps = {
   io: Server;
   prisma: PrismaClient;
+  roomAccessReader?: PrismaClient;
   authModeService: AuthModeService;
   jwtSecret: string;
 };
@@ -40,6 +41,7 @@ export type SocketHandlers = {
 export const registerSocketHandlers = ({
   io,
   prisma,
+  roomAccessReader = prisma,
   authModeService,
   jwtSecret,
 }: RegisterSocketHandlersDeps): SocketHandlers => {
@@ -168,7 +170,7 @@ export const registerSocketHandlers = ({
         };
         roomChecks.set(drawingId, next);
         next.pending = revalidateRoomSockets({
-          prisma,
+          prisma: roomAccessReader,
           drawingId,
           roomUsers,
           sockets: getRoomSockets(roomId),

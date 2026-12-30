@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Browser, type Page } from "@playwright/test";
 import { owner, viewer, tutorPeer } from "../fixtures/auth";
 import {
   API_URL,
@@ -15,10 +15,19 @@ const count = (p: Page) =>
     () =>
       (window as any).__EXCALIDASH_EXCALIDRAW_API__.getSceneElements().length,
   );
-test("tutor: concurrent edits, third participant and reload", async ({
-  browser,
-  baseURL,
-}) => {
+const compare = process.env.TUTOR_COMPARE === "1";
+for (const mode of compare ? ["full", "append"] : ["default"]) {
+  test(`tutor: concurrent edits, third participant and reload (${mode})`, async ({
+    browser,
+    baseURL,
+  }) => runTutor(browser, baseURL, mode));
+}
+
+async function runTutor(
+  browser: Browser,
+  baseURL: string | undefined,
+  mode: string,
+) {
   test.setTimeout(600000);
   const samples = Number(process.env.TUTOR_STROKES ?? 1);
   const rtt = Number(process.env.TUTOR_RTT ?? 0);
@@ -63,6 +72,26 @@ test("tutor: concurrent edits, third participant and reload", async ({
     }
     const open = async (i: number) => {
       const page = await contexts[i].newPage();
+      if (compare) {
+        // Change only the advertised HTTP capability in the local Vite
+        // module. Never proxy the measured PUT or WebSocket traffic.
+        await page.route(
+          /\/src\/api\/drawings\.ts(?:\?.*)?$/,
+          async (route) => {
+            const response = await route.fetch();
+            const source = await response.text();
+            const flag = ".appendV1 === true";
+            expect(source).toContain(flag);
+            await route.fulfill({
+              response,
+              body:
+                mode === "full"
+                  ? source.replace(flag, ".appendV1 === false")
+                  : source,
+            });
+          },
+        );
+      }
       const totals = {
         live: 0,
         saved: 0,
@@ -81,8 +110,10 @@ test("tutor: concurrent edits, third participant and reload", async ({
         if (request.method() !== "PUT" || !response.ok()) return;
         const path = new URL(response.url()).pathname;
         // Chrome omits Blob bodies from postDataBuffer for gzip requests.
-        const bytes = Number(await request.headerValue("content-length")) ||
-          request.postDataBuffer()?.length || 0;
+        const bytes =
+          Number(await request.headerValue("content-length")) ||
+          request.postDataBuffer()?.length ||
+          0;
         if (path.endsWith("/drawings/" + id + "/append")) {
           totals.appendSaves++;
           totals.appendBytes += bytes;
@@ -114,11 +145,33 @@ test("tutor: concurrent edits, third participant and reload", async ({
         });
       });
       page.on("close", () => console.log("socket counters", i, totals));
-      if (rtt || mbps) {
+      if (rtt || mbps || compare) {
         // Model each direction independently with FIFO serialization and
         // half the requested round trip per hop. HTTP remains local.
         await page.addInitScript(
-          ({ rtt, mbps }) => {
+          ({ rtt, mbps, compare }) => {
+            const timing = ((window as any).__strokeTiming = {
+              down: [] as number[],
+              packets: new Map<string, number>(),
+              wire: new Map<string, number>(),
+            });
+            if (compare)
+              addEventListener(
+                "pointerdown",
+                () => timing.down.push(Date.now()),
+                true,
+              );
+            const mark = (data: unknown, target = timing.packets) => {
+              if (
+                !compare ||
+                typeof data !== "string" ||
+                !data.startsWith('42["element-update"')
+              )
+                return;
+              const now = Date.now();
+              for (const el of JSON.parse(data.slice(2))[1].elements ?? [])
+                if (!target.has(el.id)) target.set(el.id, now);
+            };
             // Keep the native handshake and browser cookies. Queue only the
             // application frames of the collaboration connection.
             const queue = () => {
@@ -147,6 +200,7 @@ test("tutor: concurrent edits, third participant and reload", async ({
                 if (this.url.includes("/socket.io/"))
                   this.addEventListener("message", (event) => {
                     if (this.replayed.has(event)) return;
+                    mark(event.data, timing.wire);
                     event.stopImmediatePropagation();
                     this.incoming(event.data, () => {
                       if (this.readyState !== Native.OPEN) return;
@@ -155,19 +209,23 @@ test("tutor: concurrent edits, third participant and reload", async ({
                         origin: event.origin,
                       });
                       this.replayed.add(delivered);
+                      mark(event.data);
                       this.dispatchEvent(delivered);
                     });
                   });
               }
               send(data: Parameters<WebSocket["send"]>[0]) {
                 if (!this.url.includes("/socket.io/")) return super.send(data);
+                mark(data);
                 this.outbound(data, () => {
-                  if (this.readyState === Native.OPEN) super.send(data);
+                  if (this.readyState !== Native.OPEN) return;
+                  mark(data, timing.wire);
+                  super.send(data);
                 });
               }
             };
           },
-          { rtt, mbps },
+          { rtt, mbps, compare },
         );
       }
       await page.goto("/editor/" + id);
@@ -214,6 +272,16 @@ test("tutor: concurrent edits, third participant and reload", async ({
           images.add(req.url());
       });
     await a.locator('label:has([data-testid="toolbar-freedraw"])').click();
+    const observations: {
+      id: string;
+      start: number;
+      inbound: number;
+      arrived: number;
+      seen: number;
+      end: number;
+    }[] = [];
+    if (compare)
+      await a.evaluate(() => ((window as any).__strokeTiming.down.length = 0));
     for (let i = 0; i < samples; i++) {
       await a.mouse.move(400 + (i % 40) * 8, 300);
       const received = b.evaluate(async (size) => {
@@ -221,19 +289,62 @@ test("tutor: concurrent edits, third participant and reload", async ({
         const deadline = Date.now() + 20000;
         while (api.getSceneElements().length <= size && Date.now() < deadline)
           await new Promise(requestAnimationFrame);
-        if (api.getSceneElements().length <= size) return -1;
+        const element = api.getSceneElements()[size];
+        if (!element) throw new Error("Remote stroke timed out");
+        const seen = Date.now();
+        const arrived = (window as any).__strokeTiming?.packets.get(element.id);
+        const inbound = (window as any).__strokeTiming?.wire.get(element.id);
         await new Promise(requestAnimationFrame);
-        return Date.now();
+        return { id: element.id, inbound, arrived, seen, end: Date.now() };
       }, n + i);
       const start = Date.now();
       await a.mouse.down();
       await a.mouse.move(465 + (i % 40) * 8, 360, { steps: 6 });
       await a.mouse.up();
-      const end = await received;
+      const observation = await received;
+      observations.push({ ...observation, start });
+      const { end } = observation;
       expect(end).toBeGreaterThanOrEqual(start);
       times.push(end - start);
     }
     times.sort((a, b) => a - b);
+    if (compare) {
+      const stages = await a.evaluate((rows) => {
+        const { down, packets, wire } = (window as any).__strokeTiming;
+        return rows.map(({ id, start, inbound, arrived, seen, end }, i) => {
+          const send = packets.get(id);
+          const outbound = wire.get(id);
+          return [
+            down[i] - start,
+            send - down[i],
+            outbound - send,
+            inbound - outbound,
+            arrived - inbound,
+            seen - arrived,
+            end - seen,
+          ];
+        });
+      }, observations);
+      console.log(
+        "profile",
+        mode,
+        "input, sender, outbound, transport, inbound, receiver, frame [count, median, p95]",
+        JSON.stringify(
+          stages[0].map((_, i) => {
+            const column = stages
+              .map((row) => row[i])
+              .filter(Number.isFinite)
+              .sort((a, b) => a - b);
+            return [
+              column.length,
+              ...[0.5, 0.95].map(
+                (q) => column[Math.ceil(q * column.length) - 1],
+              ),
+            ];
+          }),
+        ),
+      );
+    }
     console.log("stroke ms", {
       samples,
       rtt,
@@ -305,4 +416,4 @@ test("tutor: concurrent edits, third participant and reload", async ({
     await deleteDrawing(request, id);
     await Promise.all(contexts.map((c) => c.close()));
   }
-});
+}

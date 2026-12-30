@@ -83,6 +83,19 @@ const prismaClient = globalThis.__excalidashPrisma ?? createPrismaClient();
 // Done unconditionally so this module never needs config at load time.
 globalThis.__excalidashPrisma = prismaClient;
 
+// WAL readers see committed permissions while a large autosave holds the
+// writer connection. Keep the writer serialized and don't cache access.
+export function createRoomAccessReader(): PrismaClient {
+  const url = readDatabaseUrl();
+  if (
+    !url.startsWith("file:") ||
+    url.includes(":memory:") ||
+    url.includes("mode=memory")
+  )
+    return prismaClient;
+  return createPrismaClient();
+}
+
 /**
  * Enable WAL journal mode and set a busy timeout for SQLite.
  * WAL allows concurrent reads during writes; busy_timeout makes writers

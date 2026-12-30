@@ -33,7 +33,7 @@ import { registerImportExportRoutes } from "./routes/importExport";
 import { registerSystemRoutes } from "./routes/system";
 import { registerFileRoutes } from "./routes/files";
 import { registerStorageRoutes } from "./routes/storage";
-import { prisma, configureSqlite } from "./db/prisma";
+import { prisma, configureSqlite, createRoomAccessReader } from "./db/prisma";
 import {
   reclaimSqliteFreeSpace,
   waitForSqliteMaintenance,
@@ -349,9 +349,11 @@ registerCsrfProtection({
   rateLimitWindowMs: config.csrfRateLimitWindowMs,
   enableDebugLogging: config.debugCsrf,
 });
+const roomAccessReader = createRoomAccessReader();
 const socketHandlers = registerSocketHandlers({
   io,
   prisma,
+  roomAccessReader,
   authModeService,
   jwtSecret: config.jwtSecret,
 });
@@ -715,7 +717,13 @@ if (isMain) {
     /* io.close() disconnects all sockets and closes the underlying httpServer. */ io.close(
       () => {
         void waitForSqliteMaintenance()
-          .then(() => prisma.$disconnect())
+          .then(() =>
+            Promise.all(
+              [...new Set([prisma, roomAccessReader])].map((db) =>
+                db.$disconnect(),
+              ),
+            ),
+          )
           .catch((err) => {
             console.error("[shutdown] prisma disconnect failed:", err);
           })

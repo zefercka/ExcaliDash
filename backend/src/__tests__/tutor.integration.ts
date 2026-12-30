@@ -1,10 +1,36 @@
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PrismaClient } from "../generated/client";
 import { reclaimSqliteFreeSpace } from "../db/sqliteMaintenance";
 import { appendedElements } from "../routes/dashboard/appendDelta";
+
+it("reads committed permissions during a WAL write and sees revocation after commit", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "room-reader-"));
+  const url = "file:" + join(dir, "access.db").replaceAll("\\", "/");
+  vi.stubEnv("DATABASE_URL", url);
+  const writer = new PrismaClient({ datasources: { db: { url } } });
+  let reader: PrismaClient | undefined;
+  try {
+    const { createRoomAccessReader } = await import("../db/prisma");
+    reader = createRoomAccessReader();
+    const db = reader;
+    await writer.$queryRawUnsafe("PRAGMA journal_mode=WAL");
+    await writer.$executeRawUnsafe("CREATE TABLE grants (allowed INTEGER)");
+    await writer.$executeRawUnsafe("INSERT INTO grants VALUES (1)");
+    const read = () => db.$queryRawUnsafe("SELECT allowed FROM grants");
+    await writer.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe("DELETE FROM grants");
+      expect(await read()).toEqual([{ allowed: 1 }]);
+    });
+    expect(await read()).toEqual([]);
+  } finally {
+    vi.unstubAllEnvs();
+    await Promise.all([reader?.$disconnect(), writer.$disconnect()]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 it("only emits a tail for an exact append", () => {
   const a = '[{"id":"a","x":1}]';
   expect(appendedElements(a, a)).toEqual([]);
