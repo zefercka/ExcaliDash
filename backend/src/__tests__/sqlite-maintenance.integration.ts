@@ -36,8 +36,11 @@ const fillThenDelete = (db: any, megabytes: number) => {
 };
 
 const createClient = (db: any, beforeExecute?: () => Promise<void>) => ({
-  $queryRawUnsafe: async <T>(query: string): Promise<T> =>
-    db.pragma(query.replace(/^PRAGMA\s+/i, "")) as T,
+  $queryRawUnsafe: async <T>(query: string): Promise<T> => {
+    // Prisma runs incremental vacuum as a query, unlike a full VACUUM.
+    if (/^PRAGMA\s+incremental_vacuum\b/i.test(query)) await beforeExecute?.();
+    return db.pragma(query.replace(/^PRAGMA\s+/i, "")) as T;
+  },
   $executeRawUnsafe: async (query: string): Promise<number> => {
     if (beforeExecute) await beforeExecute();
     db.exec(query);
