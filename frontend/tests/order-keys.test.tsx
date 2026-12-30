@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { reconcileElements } from "../src/utils/sync";
-import { prepareOrderKeys, dropInvalidOrderKeys, isValidOrderKey } from "../src/utils/orderKeys";
+import {
+  prepareOrderKeys,
+  dropInvalidOrderKeys,
+  isValidOrderKey,
+} from "../src/utils/orderKeys";
 
 describe("order keys", () => {
   it("converges on the same stacking order for concurrent strokes", () => {

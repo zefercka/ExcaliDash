@@ -1,0 +1,6 @@
+# Use as an override alongside the existing Compose file, in the same project.
+services:
+  backend:
+    image: ghcr.io/zefercka/excalidash-backend:${EXCALIDASH_TAG:?Set the verified tutor tag from GitHub Actions}
+  frontend:
+    image: ghcr.io/zefercka/excalidash-frontend:${EXCALIDASH_TAG:?Set the verified tutor tag from GitHub Actions}

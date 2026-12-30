@@ -50,7 +50,10 @@ export const dropInvalidOrderKeys = <T>(elements: readonly T[]): T[] => {
 // versions. Otherwise restore can increment every version independently.
 export const prepareOrderKeys = <T>(elements: readonly T[]): T[] => {
   const clean = dropInvalidOrderKeys(elements);
-  if (!clean.length || clean.some((el) => (el as { index?: unknown })?.index != null)) {
+  if (
+    !clean.length ||
+    clean.some((el) => (el as { index?: unknown })?.index != null)
+  ) {
     return clean;
   }
   const keys = generateNKeysBetween(null, null, clean.length);

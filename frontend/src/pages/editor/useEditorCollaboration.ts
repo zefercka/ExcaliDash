@@ -511,7 +511,8 @@ export const useEditorCollaboration = ({
           // incoming winners, without indexing the entire scene per frame.
           if (pendingElements.length === 1) {
             const incoming = pendingElements[0];
-            if (mergedElements.includes(incoming)) recordElementVersion(incoming);
+            if (mergedElements.includes(incoming))
+              recordElementVersion(incoming);
           } else if (pendingElements.length > 1) {
             const incoming = new Set(pendingElements);
             for (const element of mergedElements) {

@@ -1,7 +1,7 @@
 name: excalidash-tutor-test
 services:
   backend:
-    image: excalidash-backend:tutor-0.7.0-1
+    image: ${TEST_IMAGE_PREFIX:-excalidash}-backend:${TEST_IMAGE_TAG:-tutor-0.7.0-1}
     init: true
     environment:
       - DATABASE_PROVIDER=sqlite
@@ -36,7 +36,7 @@ services:
       retries: 3
 
   frontend:
-    image: excalidash-frontend:tutor-0.7.0-1
+    image: ${TEST_IMAGE_PREFIX:-excalidash}-frontend:${TEST_IMAGE_TAG:-tutor-0.7.0-1}
     ports:
       - "127.0.0.1:6768:8080"
     depends_on:
