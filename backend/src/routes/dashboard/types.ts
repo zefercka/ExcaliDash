@@ -64,6 +64,7 @@ export type DashboardRouteDeps = {
     nodeEnv: string;
     enableAuditLogging: boolean;
     snapshotMinIntervalMs?: number;
+    bodyLimitMb?: number;
   };
   logAuditEvent: LogAuditEvent;
   internDrawingFiles: (

@@ -130,7 +130,9 @@ type ApplySceneUpdateArgs = {
   versionGuard: number | "optimistic";
   snapshotCompressionEnabled?: boolean;
   maxRetries?: number;
-  mutate: () => SceneMutation | Promise<SceneMutation>;
+  mutate: (
+    current: Readonly<CurrentScene>,
+  ) => SceneMutation | Promise<SceneMutation>;
   resultSelect?: Prisma.DrawingSelect;
   // Autosave coalescing. Without it (history restore, imports) every update
   // snapshots the previous state.
@@ -186,7 +188,7 @@ export const applySceneUpdateTx = async (
           throw versionConflictError;
         }
 
-        const mutation = await mutate();
+        const mutation = await mutate(current);
 
         if (mutation.requiredFileIds?.length) {
           const requiredIds = new Set(mutation.requiredFileIds);

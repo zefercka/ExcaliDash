@@ -68,12 +68,27 @@ test("tutor: concurrent edits, third participant and reload", async ({
         saved: 0,
         bytes: 0,
         conflicts: 0,
+        appendSaves: 0,
+        appendBytes: 0,
+        fullSaveBytes: 0,
         orders: 0,
         filePackets: 0,
         elementCount: 0,
       };
-      page.on("response", (response) => {
+      page.on("response", async (response) => {
         if (response.status() === 409) totals.conflicts++;
+        const request = response.request();
+        if (request.method() !== "PUT" || !response.ok()) return;
+        const path = new URL(response.url()).pathname;
+        // Chrome omits Blob bodies from postDataBuffer for gzip requests.
+        const bytes = Number(await request.headerValue("content-length")) ||
+          request.postDataBuffer()?.length || 0;
+        if (path.endsWith("/drawings/" + id + "/append")) {
+          totals.appendSaves++;
+          totals.appendBytes += bytes;
+        } else if (path.endsWith("/drawings/" + id)) {
+          totals.fullSaveBytes += bytes;
+        }
       });
       page.on("websocket", (socket) => {
         socket.on("framesent", ({ payload }) => {

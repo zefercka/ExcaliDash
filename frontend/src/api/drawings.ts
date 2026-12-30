@@ -410,6 +410,9 @@ const parseSaveResult = (id: string, data: unknown): DrawingSaveResult => {
 // A cross-origin backend older than these headers rejects them in the CORS
 // preflight. After one plain JSON save succeeds, keep using plain saves.
 let legacySaveRequests = false;
+// Keep one immutable wire snapshot. Excalidraw mutates point arrays in place,
+// so comparing object identity or version alone can lose edits.
+let appendBase: { id: string; version: number; elements: string } | undefined;
 
 const isCrossOriginApi = (): boolean => {
   try {
@@ -427,9 +430,27 @@ export const saveDrawing = async (
   data: Partial<Drawing> & { expectedVersion?: number },
   options?: { socketId?: string | null },
 ): Promise<DrawingSaveResult> => {
-  const json = JSON.stringify(data);
+  const { elements, ...metadata } = data;
+  const scene = Array.isArray(elements) ? JSON.stringify(elements) : undefined;
+  const base = appendBase;
+  const append =
+    !legacySaveRequests &&
+    base?.id === id &&
+    base.version === data.version &&
+    scene !== undefined &&
+    scene[base.elements.length - 1] === "," &&
+    scene.startsWith(base.elements.slice(0, -1));
+  const path = `/drawings/${id}`;
+  const encode = (items: string) => {
+    const rest = JSON.stringify(metadata);
+    return '{"elements":' + items + (rest === "{}" ? "}" : "," + rest.slice(1));
+  };
+  const json =
+    scene === undefined
+      ? JSON.stringify(data)
+      : encode(append ? "[" + scene.slice(base.elements.length) : scene);
   const put = (body: Blob | string, headers: Record<string, string> = {}) =>
-    api.put<unknown>(`/drawings/${id}`, body, {
+    api.put<unknown>(append ? path + "/append" : path, body, {
       headers: { "Content-Type": "application/json", ...headers },
     });
   if (legacySaveRequests) return parseSaveResult(id, (await put(json)).data);
@@ -461,11 +482,28 @@ export const saveDrawing = async (
   try {
     response = await putPreferred();
   } catch (err) {
+    if (append) {
+      appendBase = undefined;
+      const status = isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 404 || status === 405 || status === 400) {
+        return saveDrawing(id, data, options);
+      }
+      throw err;
+    }
     if (!isAxiosError(err) || err.response || !isCrossOriginApi()) throw err;
     response = await put(json);
     legacySaveRequests = true;
   }
-  return parseSaveResult(id, response.data);
+  const saved = parseSaveResult(id, response.data);
+  if (scene !== undefined) {
+    appendBase =
+      scene.length >= 100_000 &&
+      scene.length <= 32_000_000 &&
+      (response.data as { appendV1?: boolean }).appendV1 === true
+        ? { id, version: saved.version, elements: scene }
+        : undefined;
+  }
+  return saved;
 };
 
 // `requireTrashed` makes the server refuse (409) a drawing that is no longer

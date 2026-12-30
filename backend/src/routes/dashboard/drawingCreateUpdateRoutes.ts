@@ -228,7 +228,7 @@ export const registerDrawingCreateUpdateRoutes = (
   );
 
   app.put(
-    "/drawings/:id",
+    ["/drawings/:id", "/drawings/:id/append"],
     optionalAuth,
     asyncHandler(async (req, res) => {
       const principal = await getRequestPrincipal(req);
@@ -254,6 +254,7 @@ export const registerDrawingCreateUpdateRoutes = (
       if (!existingDrawing)
         return res.status(404).json({ error: "Drawing not found" });
 
+      const append = /\/drawings\/[^/]+\/append\/?$/i.test(req.path);
       const parsed = drawingUpdateSchema.safeParse(req.body);
       if (!parsed.success) {
         if (config.nodeEnv === "development") {
@@ -276,6 +277,16 @@ export const registerDrawingCreateUpdateRoutes = (
         expectedVersion?: number;
       };
 
+      if (
+        append &&
+        (!Number.isSafeInteger(payload.version) ||
+          !Array.isArray(payload.elements) ||
+          !payload.elements.length)
+      ) {
+        return res
+          .status(400)
+          .json({ error: "Append requires a version and elements" });
+      }
       const ownerUserId = existingDrawing.userId;
       const actingUserId =
         principal?.kind === "user" ? principal.userId : ownerUserId;
@@ -400,6 +411,8 @@ export const registerDrawingCreateUpdateRoutes = (
       let previous: SceneUpdate["previousScene"] | undefined;
       let savedScene: SceneUpdate["scene"] | undefined;
 
+      const invalidBase = new Error("Cannot append to stored scene");
+      const tooLarge = new Error("Combined scene exceeds body limit");
       try {
         if (isSceneUpdate) {
           const result = await applySceneUpdateTx({
@@ -409,18 +422,41 @@ export const registerDrawingCreateUpdateRoutes = (
             versionGuard:
               payload.version !== undefined ? payload.version : "optimistic",
             maxRetries: payload.version === undefined ? 2 : 0,
-            mutate: () => ({
-              data,
-              incomingFiles: processedFilesForUpdate,
-              requiredFileIds: requiredFileIdsForUpdate,
-            }),
+            mutate: (current) => {
+              if (append) {
+                // Both strings are JSON arrays produced by the normal save
+                // pipeline. The transaction checked the base version above.
+                const base = current.elements;
+                if (
+                  !base.startsWith("[") ||
+                  !base.endsWith("]") ||
+                  typeof data.elements !== "string"
+                )
+                  throw invalidBase;
+                if (base !== "[]") {
+                  if (base.slice(1, -1).trim().length === 0) throw invalidBase;
+                  data.elements =
+                    base.slice(0, -1) + "," + data.elements.slice(1);
+                }
+                if (
+                  Buffer.byteLength(data.elements) >
+                  (config.bodyLimitMb ?? 50) * 1024 * 1024
+                )
+                  throw tooLarge;
+              }
+              return {
+                data,
+                incomingFiles: processedFilesForUpdate,
+                requiredFileIds: requiredFileIdsForUpdate,
+              };
+            },
             resultSelect: minimal ? MINIMAL_RESULT_SELECT : undefined,
             snapshotCoalescing:
               snapshotMinIntervalMs > 0
                 ? {
                     minIntervalMs: snapshotMinIntervalMs,
                     incomingLiveCount:
-                      payload.elements !== undefined
+                      !append && payload.elements !== undefined
                         ? countLiveElements(payload.elements)
                         : undefined,
                   }
@@ -463,6 +499,10 @@ export const registerDrawingCreateUpdateRoutes = (
         // a concurrent valid save may have checked these rows without having
         // committed its scene yet. Guarded trim reclaims unused rows and their
         // exact S3 generations after owning the drawing's version update.
+        if (error === invalidBase)
+          return res.status(400).json({ error: invalidBase.message });
+        if (error === tooLarge)
+          return res.status(413).json({ error: tooLarge.message });
         if (isVersionConflict(error)) {
           const latestDrawing = await prisma.drawing.findFirst({
             where: { id },
@@ -534,7 +574,9 @@ export const registerDrawingCreateUpdateRoutes = (
           // appendV1 peers behind it fetch the snapshot over HTTP, so a large
           // autosave cannot block live strokes on the ordered socket.
           const checkpoint =
-            canAppend && tail === null && savedScene.elements.length >= 1_000_000;
+            canAppend &&
+            tail === null &&
+            savedScene.elements.length >= 1_000_000;
           const elements = checkpoint
             ? []
             : (tail ?? parseJsonField<unknown>(savedScene.elements, []));
@@ -579,6 +621,7 @@ export const registerDrawingCreateUpdateRoutes = (
       if (minimal) {
         return res.json({
           ...updatedDrawing,
+          appendV1: true,
           collectionId,
           accessLevel: access,
         });

@@ -172,6 +172,28 @@ describe("scene save/load response efficiency", () => {
     expect(JSON.parse(stored.elements)).toEqual([{ id: "a", version: 2 }]);
   });
 
+  it("appends once to the guarded version and rejects stale or unguarded tails", async () => {
+    const drawing = await createDrawing();
+    const path = `/drawings/${drawing.id}/append`;
+    const elements = [{ id: "b", version: 1 }];
+    await request(app).put(path).send({ elements }).expect(400);
+    await request(app).put(path).send({ elements: [], version: 1 }).expect(400);
+    const saved = await request(app)
+      .put(path)
+      .set("Prefer", "return=minimal")
+      .send({ elements, version: 1 })
+      .expect(200);
+    expect(saved.body).toMatchObject({ version: 2, appendV1: true });
+    await request(app).put(path).send({ elements, version: 1 }).expect(409);
+    const stored = await prisma.drawing.findUniqueOrThrow({
+      where: { id: drawing.id },
+    });
+    expect(JSON.parse(stored.elements)).toEqual([
+      { id: "a", version: 1 },
+      ...elements,
+    ]);
+  });
+
   it("skips the persisted broadcast when no peer is in the room", async () => {
     const drawing = await createDrawing();
     rooms.set(`drawing_${drawing.id}`, new Set(["saver"]));
