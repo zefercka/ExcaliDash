@@ -558,54 +558,58 @@ export const registerDrawingCreateUpdateRoutes = (
         if (!rooms || listenerCount > 0) {
           // A peer can join after the realtime delta but before this autosave.
           // Deliver the committed scene so that edit is eventually received.
-          // Negotiate room-wide so a mixed room retains the old wire format.
-          const canAppend =
-            previous &&
-            roomSockets &&
-            [...roomSockets].every(
-              (sid) =>
-                io.sockets.sockets.get(sid)?.handshake?.auth?.appendV1 === true,
-            );
+          // A stale tab must not put a full snapshot ahead of live strokes
+          // on every other participant's ordered WebSocket.
+          const listeners = [...(roomSockets ?? [])].filter(
+            (sid) => sid !== senderSocketId,
+          );
+          const modern = listeners.filter(
+            (sid) =>
+              io.sockets.sockets.get(sid)?.handshake?.auth?.appendV1 === true,
+          );
           const tail =
-            canAppend && previous && previous.files === savedScene.files
+            modern.length && previous && previous.files === savedScene.files
               ? appendedElements(previous.elements, savedScene.elements)
               : null;
-          // A no-op delta based on the committed version is a checkpoint.
-          // appendV1 peers behind it fetch the snapshot over HTTP, so a large
-          // autosave cannot block live strokes on the ordered socket.
-          const checkpoint =
-            canAppend &&
-            tail === null &&
-            savedScene.elements.length >= 1_000_000;
-          const elements = checkpoint
-            ? []
-            : (tail ?? parseJsonField<unknown>(savedScene.elements, []));
-          const savedElements = Array.isArray(elements) ? elements : [];
-          const room = io.to(roomId);
-          (senderSocketId ? room.except(senderSocketId) : room).emit(
-            "element-update",
-            {
-              drawingId: id,
-              persisted: true,
-              version: updatedDrawing.version,
-              elements: savedElements,
-              appState: parseJsonField(savedScene.appState, {}),
-              ...(tail || checkpoint
-                ? {
-                    baseVersion: checkpoint
-                      ? updatedDrawing.version
-                      : previous?.version,
-                  }
-                : {
-                    files: parseJsonField(savedScene.files, {}),
-                    elementOrder: savedElements
-                      .map((element: { id?: unknown } | null) => element?.id)
-                      .filter(
-                        (elementId: unknown) => typeof elementId === "string",
-                      ),
-                  }),
-            },
-          );
+          const compact =
+            modern.length > 0 &&
+            (tail !== null || savedScene.elements.length >= 1_000_000);
+          const common = {
+            drawingId: id,
+            persisted: true,
+            version: updatedDrawing.version,
+            appState: parseJsonField(savedScene.appState, {}),
+          };
+          if (compact) {
+            // A checkpoint makes lagging clients catch up over HTTP.
+            io.to(modern).emit("element-update", {
+              ...common,
+              elements: tail ?? [],
+              baseVersion:
+                tail === null ? updatedDrawing.version : previous?.version,
+            });
+          }
+          if (!compact || modern.length < listeners.length) {
+            const elements = parseJsonField<unknown>(savedScene.elements, []);
+            const savedElements = Array.isArray(elements) ? elements : [];
+            const room = io.to(roomId);
+            const recipients = senderSocketId
+              ? room.except(senderSocketId)
+              : room;
+            (compact ? recipients.except(modern) : recipients).emit(
+              "element-update",
+              {
+                ...common,
+                elements: savedElements,
+                files: parseJsonField(savedScene.files, {}),
+                elementOrder: savedElements
+                  .map((element: { id?: unknown } | null) => element?.id)
+                  .filter(
+                    (elementId: unknown) => typeof elementId === "string",
+                  ),
+              },
+            );
+          }
         }
       }
 

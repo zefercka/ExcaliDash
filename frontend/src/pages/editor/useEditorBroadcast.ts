@@ -163,7 +163,17 @@ export const useEditorBroadcast = ({
       const now = new Date().getTime();
       const elapsed = now - lastRunAtRef.current;
 
-      if (elapsed >= 100) {
+      // Cursor-only changes can consume the throttle window just before
+      // pointerdown. Send the first point now, then batch subsequent points.
+      const previousOrder = lastSyncedElementOrderRef.current;
+      const last = elements[elements.length - 1];
+      const startsStroke =
+        previousOrder !== null &&
+        elements.length > previousOrder.length &&
+        last?.type === "freedraw" &&
+        !last.isDeleted &&
+        hasElementChanged(last);
+      if (elapsed >= 100 || startsStroke) {
         if (timeoutRef.current) {
           window.clearTimeout(timeoutRef.current);
           timeoutRef.current = null;
@@ -182,7 +192,12 @@ export const useEditorBroadcast = ({
         100 - elapsed,
       );
     },
-    [emitChanges, flushBroadcastChanges],
+    [
+      emitChanges,
+      flushBroadcastChanges,
+      hasElementChanged,
+      lastSyncedElementOrderRef,
+    ],
   );
 
   useEffect(

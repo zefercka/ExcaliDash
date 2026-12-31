@@ -22,12 +22,16 @@ describe("scene save/load response efficiency", () => {
   let ownerId: string;
   let app: express.Express;
   const emit = vi.fn();
-  const except = vi.fn(() => ({ emit }));
+  const except = vi.fn().mockReturnThis();
   const to = vi.fn(() => ({ emit, except }));
   const rooms = new Map<string, Set<string>>();
   const sockets = new Map<
     string,
-    { id: string; data: { principal: { kind: "user"; userId: string } } }
+    {
+      id: string;
+      handshake?: { auth: { appendV1: boolean } };
+      data: { principal: { kind: "user"; userId: string } };
+    }
   >();
 
   beforeAll(async () => {
@@ -46,7 +50,7 @@ describe("scene save/load response efficiency", () => {
       next();
     };
     app = express();
-    app.use(express.json());
+    app.use(express.json({ limit: "2mb" }));
     const context = {
       prisma,
       requireAuth: auth,
@@ -210,6 +214,63 @@ describe("scene save/load response efficiency", () => {
       .send({ elements: [{ id: "a", version: 2 }], version: 1 })
       .expect(200);
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("sends a checkpoint instead of a large rewrite to a modern listener", async () => {
+    const drawing = await createDrawing();
+    rooms.set(`drawing_${drawing.id}`, new Set(["modern", "legacy"]));
+    sockets.set("modern", {
+      ...sockets.get("saver")!,
+      id: "modern",
+      handshake: { auth: { appendV1: true } },
+    });
+    const elements = [{ id: "a", version: 2, text: "x".repeat(1_000_000) }];
+    await request(app)
+      .put(`/drawings/${drawing.id}`)
+      .send({ version: 1, elements })
+      .expect(200);
+    expect(to).toHaveBeenCalledWith(["modern"]);
+    expect(except).toHaveBeenCalledWith(["modern"]);
+    expect(emit).toHaveBeenCalledTimes(2);
+    const checkpoint = emit.mock.calls[0][1];
+    expect(checkpoint).toMatchObject({
+      baseVersion: 2,
+      version: 2,
+      elements: [],
+    });
+    expect(JSON.stringify(checkpoint).length).toBeLessThan(512);
+    expect(emit.mock.calls[1][1].elements).toEqual(elements);
+  });
+
+  it("keeps live sockets compact even with a legacy peer", async () => {
+    const drawing = await createDrawing();
+    rooms.set(`drawing_${drawing.id}`, new Set(["saver", "modern", "legacy"]));
+    sockets.set("modern", {
+      ...sockets.get("saver")!,
+      id: "modern",
+      handshake: { auth: { appendV1: true } },
+    });
+    const elements = [
+      { id: "a", version: 1 },
+      { id: "stroke", version: 1 },
+    ];
+    await request(app)
+      .put(`/drawings/${drawing.id}`)
+      .set("X-Socket-Id", "saver")
+      .send({ version: 1, elements })
+      .expect(200);
+    expect(to).toHaveBeenCalledWith(["modern"]);
+    expect(except).toHaveBeenCalledWith("saver");
+    expect(except).toHaveBeenCalledWith(["modern"]);
+    expect(emit).toHaveBeenCalledTimes(2);
+    expect(emit.mock.calls[0][1]).toMatchObject({
+      baseVersion: 1,
+      elements: [elements[1]],
+    });
+    expect(emit.mock.calls[1][1]).toMatchObject({
+      elements,
+      elementOrder: ["a", "stroke"],
+    });
   });
 
   it("broadcasts the committed scene to peers but not back to the saver", async () => {
