@@ -162,6 +162,22 @@ export const reconcileElements = (
   return merged;
 };
 
+// The sender collects changes in scene order. A previous stroke may finish
+// in the same packet as a new one. Only the appended suffix must be complete.
+export const canInferAppendOrder = (
+  previous: readonly string[] | null,
+  next: readonly string[],
+  changes: readonly { id: string }[],
+): boolean => {
+  if (!previous || next.length <= previous.length) return false;
+  const offset = changes.length - (next.length - previous.length);
+  if (offset < 0 || !previous.every((id, i) => next[i] === id)) return false;
+  for (let i = offset; i < changes.length; i++) {
+    if (changes[i].id !== next[previous.length + i - offset]) return false;
+  }
+  return true;
+};
+
 export const applyElementOrder = (
   elements: readonly any[],
   elementOrder: readonly string[] | undefined | null,

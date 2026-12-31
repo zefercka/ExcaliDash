@@ -7,6 +7,7 @@ import {
   getImageElementStatus,
 } from "./shared";
 import type { UploadedFileRefs } from "./shared";
+import { canInferAppendOrder } from "../../utils/sync";
 
 type UseEditorBroadcastParams = {
   drawingId: string | undefined;
@@ -80,17 +81,7 @@ export const useEditorBroadcast = ({
       if (orderChanged || previousOrder?.length !== orderIndex) {
         elementOrder = getElementOrder(elements);
         lastSyncedElementOrderRef.current = elementOrder;
-        // reconcileElements appends new ids in packet order. Keep explicit
-        // ordering for insertions, reorders, removals and partial packets.
-        if (
-          previousOrder &&
-          orderIndex > previousOrder.length &&
-          previousOrder.every((id, i) => elementOrder?.[i] === id) &&
-          changes.length === orderIndex - previousOrder.length &&
-          changes.every(
-            (el, i) => el.id === elementOrder?.[previousOrder.length + i],
-          )
-        ) {
+        if (canInferAppendOrder(previousOrder, elementOrder, changes)) {
           elementOrder = undefined;
         }
       }

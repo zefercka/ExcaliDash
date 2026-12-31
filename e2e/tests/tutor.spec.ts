@@ -54,6 +54,8 @@ async function runTutor(
         )
       : { elements: [], files: {} };
   const n = data.elements.length;
+  const image = data.elements.find((el: any) => el.type === "image");
+  if (image) image.status = "pending";
   const { id } = await createDrawing(request, {
     name: "Tutor synthetic",
     elements: data.elements,
@@ -70,8 +72,16 @@ async function runTutor(
       );
       expect(grant.ok()).toBeTruthy();
     }
+    let sceneWrites = 0;
     const open = async (i: number) => {
       const page = await contexts[i].newPage();
+      page.on("request", (req) => {
+        if (
+          req.method() === "PUT" &&
+          new URL(req.url()).pathname.endsWith("/drawings/" + id)
+        )
+          sceneWrites++;
+      });
       if (compare) {
         // Change only the advertised HTTP capability in the local Vite
         // module. Never proxy the measured PUT or WebSocket traffic.
@@ -263,6 +273,11 @@ async function runTutor(
         Object.keys(data.files).length,
         { timeout: 60000 },
       );
+    }
+    if (image) {
+      // Allow the autosave debounce to fire if hydration queued a write.
+      await a.waitForTimeout(1500);
+      expect(sceneWrites).toBe(0);
     }
     const times: number[] = [];
     const images = new Set<string>();

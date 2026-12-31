@@ -266,7 +266,8 @@ export const useEditorPersistence = ({
         ).length > 0;
       const normalizedElementsForSave = normalizeImageElementStatus(
         persistableElements,
-        filesToPersist,
+        // Check the hydrated bytes before substituting managed URLs.
+        persistableFiles,
       );
       const persistScene = async (
         attempt: number,

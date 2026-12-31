@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../src/api";
 import { reloadAndReconcile } from "../src/pages/editor/reconcileSave";
 import { useEditorPersistence } from "../src/pages/editor/useEditorPersistence";
+import { useEditorElementTracking } from "../src/pages/editor/useEditorElementTracking";
 import { reconcileElements } from "../src/utils/sync";
 const { route } = vi.hoisted(() => ({ route: { id: "drawing" } }));
 vi.mock("react-router-dom", () => ({
@@ -130,6 +131,36 @@ const mount = async (Harness: React.ComponentType) => {
     renderer = create(<Harness />);
   });
 };
+describe("image hydration", () => {
+  it.each(["pending", "error"])(
+    "ignores only the derived status for %s images",
+    async (status) => {
+      let tracker!: ReturnType<typeof useEditorElementTracking>;
+      await mount(function Harness() {
+        tracker = useEditorElementTracking();
+        return null;
+      });
+      const image = element("photo", 1, {
+        type: "image",
+        fileId: "file",
+        status,
+        x: 10,
+      });
+      expect(tracker.hasElementChanged(image, "saved")).toBe(true);
+      tracker.recordElementVersion(image);
+      expect(tracker.hasElementChanged(image, "saved")).toBe(false);
+      expect(tracker.hasElementChanged({ ...image, x: 11 }, "saved")).toBe(
+        true,
+      );
+      expect(tracker.hasElementChanged({ ...image, version: 2 }, "saved")).toBe(
+        true,
+      );
+      expect(
+        tracker.hasElementChanged({ ...image, isDeleted: true }, "saved"),
+      ).toBe(true);
+    },
+  );
+});
 describe("conflict reconciliation", () => {
   it("reuses inline editor bytes on version conflicts", async () => {
     const h = makeHarness();

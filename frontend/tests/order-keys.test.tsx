@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileElements } from "../src/utils/sync";
+import { canInferAppendOrder, reconcileElements } from "../src/utils/sync";
 import {
   prepareOrderKeys,
   dropInvalidOrderKeys,
@@ -7,6 +7,21 @@ import {
 } from "../src/utils/orderKeys";
 
 describe("order keys", () => {
+  it("infers a complete append even alongside updates to older strokes", () => {
+    const previous = ["a", "b"];
+    const next = [...previous, "c", "d"];
+    const changes = [{ id: "b" }, { id: "c" }, { id: "d" }];
+    expect(canInferAppendOrder(previous, next, changes)).toBe(true);
+    expect(canInferAppendOrder(previous, next, changes.slice(1))).toBe(true);
+    expect(canInferAppendOrder(previous, next, changes.slice(2))).toBe(false);
+    expect(canInferAppendOrder(previous, next, changes.slice(0, 2))).toBe(
+      false,
+    );
+    expect(canInferAppendOrder(["b", "a"], next, changes)).toBe(false);
+    expect(canInferAppendOrder(["a", "c"], next, changes)).toBe(false);
+    expect(canInferAppendOrder(next, previous, changes)).toBe(false);
+    expect(canInferAppendOrder(null, next, changes)).toBe(false);
+  });
   it("converges on the same stacking order for concurrent strokes", () => {
     const a = { id: "a", index: "a2" };
     const b = { id: "b", index: "a2" };

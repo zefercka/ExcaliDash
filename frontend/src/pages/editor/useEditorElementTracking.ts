@@ -35,7 +35,16 @@ export const useEditorElementTracking = () => {
       previous.version !== (element.version ?? 0) ||
       previous.versionNonce !== (element.versionNonce ?? 0) ||
       previous.updated !== getUpdated(element) ||
-      !matchesElementContent(previous.content, element, status)
+      // Loading an existing file can derive "saved" while the canvas still
+      // holds the original pending/error status. Neither is a user edit.
+      // Compare all other fields too, including unversioned image moves.
+      (!matchesElementContent(previous.content, element, status) &&
+        !(
+          element.type === "image" &&
+          status === "saved" &&
+          element.status !== status &&
+          matchesElementContent(previous.content, element)
+        ))
     );
   }, []);
 
